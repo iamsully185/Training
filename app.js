@@ -26,7 +26,7 @@ function validSession(s){
     s.rows.every((row,i)=>Array.isArray(row)&&row.length===s.plan.exercises[i].sets&&row.every(r=>numeric(r.lb)&&numeric(r.reps)&&typeof r.done==='boolean'));
 }
 function valid(data){
-  return data.version===1 && Array.isArray(data.routine)&&data.routine.length===7&&data.routine.every(validDay) &&
+  return object(data) && (data.daily===undefined || validDaily(data.daily)) && data.version===1 && Array.isArray(data.routine)&&data.routine.length===7&&data.routine.every(validDay) &&
     (data.active===null || validSession(data.active)) && Array.isArray(data.history) &&
     data.history.every(s=>validSession(s)&&Number.isFinite(s.end)&&Number.isFinite(s.seconds));
 }
@@ -136,13 +136,14 @@ function progress(){
   ${list.map(x=>`<div class="card"><small>${date(x.time)}</small><p>${escape(x.detail)}</p>${best?`<progress aria-label="${run?'Miles':'Top weight'}" max="${best}" value="${x.value}"></progress>`:''}</div>`).join('')}`;
 }
 function settings(){
-  return `<h1>Backup</h1><div class="card"><h3>${state.history.length} saved workouts</h3><p>Training saves your routine, history and current session in this browser. Export before clearing site data or switching devices.</p>${button('export','Download backup','primary')}</div>
+  return `<h1>Backup</h1><div class="card"><h3>${state.history.length} saved workouts</h3><p>Training saves your routine, history, current session and daily logs in this browser. Export before clearing site data or switching devices.</p>${button('export','Download backup','primary')}</div>
   <div class="card"><h3>Restore</h3><p>Choose a Training backup to replace this browser’s data.</p><input aria-label="Restore backup" type="file" accept=".json,application/json" id="import"></div><p id="offline" class="muted">Offline access requires HTTPS or localhost.</p>`;
 }
-function view(){return ['routine','history','progress','settings'].includes(location.hash.slice(1))?location.hash.slice(1):'workout';}
+function view(){return ['training','routine','history','progress','settings'].includes(location.hash.slice(1))?location.hash.slice(1):'workout';}
 function render(){
   const page=view();
-  main.innerHTML=({workout,routine,progress,history,settings})[page]();
+  main.innerHTML=({workout,training,routine,progress,history,settings})[page]();
+  if(page==='training')drawWeights();
   document.querySelectorAll('nav a').forEach(a=>a.dataset.view===page?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if($('#offline')&&navigator.serviceWorker?.controller)$('#offline').textContent='Offline access is ready on this device.';
   const bar=$('#rest');
@@ -184,6 +185,7 @@ function finish(s){
   }
 }
 main.oninput=({target:t})=>{
+  if(t.dataset.dailyNumber)return dailyInput(t);
   if(t.type==='number' && !numeric(t.value)){
     t.value='';
     notify('Use a nonnegative number.');
@@ -198,6 +200,7 @@ main.oninput=({target:t})=>{
 main.onsubmit=event=>{
   event.preventDefault();
   const form=event.target;
+  if(form.hasAttribute('data-goal-add'))return addGoal(form);
   const d={...state.routine[editing],title:form.elements.title.value.trim(),notes:form.elements.notes.value.trim()};
   d.exercises=[...form.querySelectorAll('fieldset')].map(row=>{
     const get=k=>row.elements[k].value.trim();
@@ -218,12 +221,13 @@ main.onsubmit=event=>{
   }
 };
 main.onchange=async({target:t})=>{
+  if(t.closest('#daily-log'))return dailyChange(t);
   if(t.id==='metric'){metric=t.value;render();}
   if(t.id!=='import'||!t.files.length)return;
   try{
     const data=JSON.parse(await t.files[0].text());
     if(!valid(data))throw Error();
-    if(confirm(`Replace this device’s routine, active session and history with this backup (${data.history.length} workouts)?`)&&store(data)){
+    if(confirm(`Replace this device’s routine, active session and history with this backup (${data.history.length} workouts)?${data.daily ? ' Daily logs and targets will also be replaced.' : ''}`)&&store(data.daily || !state.daily ? data : {...data,daily:state.daily})){
       selected=data.active?.index??today();
       render();
       notify('Backup restored');
@@ -232,6 +236,19 @@ main.onchange=async({target:t})=>{
   t.value='';
 };
 document.addEventListener('click',event=>{
+  if(event.target.closest('#daily-today')){
+    viewedDay='';
+    return render();
+  }
+  const deleteGoal=event.target.closest('[data-goal-delete]');
+  if(deleteGoal){
+    const [day,index]=goalLocation(deleteGoal);
+    if(saveDaily(log=>{log.goals.splice(index,1);},day)){
+      render();
+      $(`[data-goals-day="${day}"] [name="goal"]`)?.focus();
+    }
+    return;
+  }
   const t=event.target.closest('[data-action]');
   if(!t)return;
   const [action,a,b]=t.dataset.action.split('-');
@@ -290,6 +307,10 @@ window.addEventListener('storage',event=>{if(event.key===key||event.key===null)l
 if(blocked)$('#connection').textContent='Storage unavailable • export before leaving';
 render();
 setInterval(tick,300);
+setInterval(refreshDailyDate,1000);
+document.addEventListener('visibilitychange',refreshDailyDate);
+window.addEventListener('focus',refreshDailyDate);
+window.addEventListener('resize',drawWeights);
 if('serviceWorker' in navigator && location.protocol!=='file:'){
   navigator.serviceWorker.register('./sw.js').catch(()=>notify('Offline setup failed. Reopen online to retry.'));
 }

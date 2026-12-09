@@ -71,3 +71,13 @@ fieldset { min-inline-size:0; }
   .rest button { font-size:13px; }
   .nav a { font-size:11px; }
 }
+
+.nav .shell { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.daily-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+.daily-targets { margin-top: 12px; }
+.daily-targets summary { display: list-item; padding-block: 9px; }
+.daily-check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+#daily-log input[type=checkbox] { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); flex: none; }
+#daily-date { display: block; }
+.goal-row, .goal-add { display: flex; gap: 8px; align-items: center; margin-top: 9px; }
+.weight-chart { width: 100%; height: 158px; display: block; }
